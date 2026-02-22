@@ -1,0 +1,2 @@
+{"timestamp": "2026-02-20T09:48:31.303937Z", "source": "plan_bank", "task": "clear_10_weeds_with_scythe", "invalid_steps": ["clear_weed(count=10)"], "raw_steps": ["clear_weed(count=10)"]}
+{"timestamp": "2026-02-20T09:56:09.850179Z", "source": "plan_bank", "task": "clear_10_weeds_with_scythe", "invalid_steps": ["clear_weed(count=10)"], "raw_steps": ["clear_weed(count=10)"]}

@@ -1,0 +1,232 @@
+{
+  "instructions": {
+    "clear_10_weeds_with_scythe": {
+      "plan_options": [
+        "[\"clear_weed(count=10)\"]"
+      ]
+    },
+    "clear_5_stone_with_pickaxe": {
+      "plan_options": [
+        "move_to(location=farm)\nmove_to(location=quarry)\nuse_tool(target=stone)",
+        "move_to(location=quarry)\nuse_tool(target=stone)",
+        "move_to(location=quarry)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=copper)\ncraft(item=copper_pickaxe)\nuse_tool(target=stone)",
+        "move_to(location=farm)\nmove_to(location=quarry)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=copper)\ncraft(item=copper_pickaxe)\nuse_tool(target=stone)"
+      ]
+    },
+    "clear_30_debris_with_scythe_and_pickaxe_and_axe": {
+      "plan_options": [
+        "use_tool(target=dirt)\nuse_tool(target=tree)"
+      ]
+    },
+    "till_5_tile_with_hoe": {
+      "plan_options": [
+        "use_tool(target=dirt)"
+      ]
+    },
+    "fertilize_5_dirt_with_basic_retaining_soil": {
+      "plan_options": [
+        "craft(item=basic_retaining_soil)\nfertilize(item=basic_retaining_soil)"
+      ]
+    },
+    "fertilize_1_dirt_with_speed_gro": {
+      "plan_options": [
+        "move_to(location=farm)\nfertilize(item=basic_retaining_soil)"
+      ]
+    },
+    "sow_5_dirt_with_cauliflower_seeds": {
+      "plan_options": [
+        "fertilize(item=basic_retaining_soil)"
+      ]
+    },
+    "sow_1_dirt_with_potato_seeds": {
+      "plan_options": [
+        "move_to(location=farm)"
+      ]
+    },
+    "go_to_bed": {
+      "plan_options": [
+        "move_to(location=farm)"
+      ]
+    },
+    "go_to_coop": {
+      "plan_options": [
+        "move_to(location=coop)"
+      ]
+    },
+    "go_to_bus_stop": {
+      "plan_options": [
+        "move_to(location=bus_stop)",
+        "move_to(location=farm)\nmove_to(location=bus_stop)"
+      ]
+    },
+    "go_to_backwoods": {
+      "plan_options": [
+        "move_to(location=backwoods)"
+      ]
+    },
+    "go_to_pierre's_general_store": {
+      "plan_options": [
+        "move_to(location=farm)\nmove_to(location=bus_stop)\nmove_to(location=pierres_general_store)",
+        "move_to(location=pierres_general_store)"
+      ]
+    },
+    "go_to_marnie's_ranch": {
+      "plan_options": [
+        "move_to(location=farm)\nmove_to(location=bus_stop)\nmove_to(location=backwoods)",
+        "move_to(location=bus_stop)\nmove_to(location=backwoods)"
+      ]
+    },
+    "go_to_fish_shop": {
+      "plan_options": [
+        "move_to(location=farm)\nmove_to(location=bus_stop)\nmove_to(location=pierres_general_store)",
+        "move_to(location=pierres_general_store)"
+      ]
+    },
+    "go_to_carpenter's_shop": {
+      "plan_options": [
+        "move_to(location=carpenters_shop)",
+        "move_to(location=farm)\nmove_to(location=carpenters_shop)"
+      ]
+    },
+    "ship_1_parsnip_with_shipping_bin": {
+      "plan_options": [
+        "harvest(item_type=parsnip)\nsell_item(item_type=parsnip)"
+      ]
+    },
+    "purchase_5_beer": {
+      "plan_options": [
+        "move_to(location=joja_mart)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=beer)",
+        "move_to(location=joja_mart)\nmove_to(location=farm)\nmove_to(location=bus_stop)\nmove_to(location=pierres_general_store)\nbuy_item(item_type=beer)",
+        "move_to(location=farm)\nmove_to(location=joja_mart)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=beer)",
+        "move_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=beer)",
+        "move_to(location=farm)\nmove_to(location=joja_mart)\nmove_to(location=farm)\nmove_to(location=bus_stop)\nmove_to(location=pierres_general_store)\nbuy_item(item_type=beer)",
+        "move_to(location=joja_mart)\nbuy_item(item_type=beer)"
+      ]
+    },
+    "purchase_1_muscle_remedy": {
+      "plan_options": [
+        "move_to(location=joja_mart)\nbuy_item(item_type=muscle_remedy)",
+        "move_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=muscle_remedy)"
+      ]
+    },
+    "sell_5_parsnip_to_pierre": {
+      "plan_options": [
+        "move_to(location=farm)\nmove_to(location=bus_stop)\nmove_to(location=pierres_general_store)\nsell_item(item_type=parsnip)",
+        "move_to(location=pierres_general_store)\nsell_item(item_type=parsnip)"
+      ]
+    },
+    "sell_1_parsnip_to_pierre": {
+      "plan_options": [
+        "move_to(location=farm)\nmove_to(location=bus_stop)\nmove_to(location=pierres_general_store)\nsell_item(item_type=parsnip)",
+        "move_to(location=pierres_general_store)\nsell_item(item_type=parsnip)"
+      ]
+    },
+    "upgrade_to_copper_pickaxe": {
+      "plan_options": [
+        "move_to(location=carpenters_shop)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=copper)\ncraft(item=copper_pickaxe)",
+        "move_to(location=carpenters_shop)\ncraft(item=copper_pickaxe)",
+        "move_to(location=farm)\nmove_to(location=carpenters_shop)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=copper)\ncraft(item=copper_pickaxe)",
+        "move_to(location=farm)\nmove_to(location=carpenters_shop)\ncraft(item=copper_pickaxe)"
+      ]
+    },
+    "break_5_geode": {
+      "plan_options": [
+        "move_to(location=farm)\nmove_to(location=quarry)",
+        "move_to(location=quarry)"
+      ]
+    },
+    "purchase_joja_membership": {
+      "plan_options": [
+        "move_to(location=joja_mart)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=copper)\nbuy_item(item_type=joja_membership)",
+        "move_to(location=farm)\nmove_to(location=joja_mart)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=copper)\nbuy_item(item_type=joja_membership)",
+        "move_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=joja_membership)",
+        "move_to(location=joja_mart)\nbuy_item(item_type=joja_membership)"
+      ]
+    },
+    "craft_1_cherry_bomb": {
+      "plan_options": [
+        "craft(item=cherry_bomb)"
+      ]
+    },
+    "craft_1_wood_fence": {
+      "plan_options": [
+        "craft(item=wood_fence)"
+      ]
+    },
+    "craft_1_sprinkler": {
+      "plan_options": [
+        "craft(item=spring_seed)"
+      ]
+    },
+    "craft_1_basic_retaining_soil": {
+      "plan_options": [
+        "craft(item=basic_retaining_soil)"
+      ]
+    },
+    "craft_1_spring_seeds": {
+      "plan_options": [
+        "craft(item=spring_seed)"
+      ]
+    },
+    "craft_1_field_snack": {
+      "plan_options": [
+        "craft(item=field_snack)"
+      ]
+    },
+    "craft_1_torch": {
+      "plan_options": [
+        "move_to(location=farm)\nmove_to(location=bus_stop)\nmove_to(location=pierres_general_store)\nbuy_item(item_type=wood)\ncraft(item=furnace)\ncraft(item=torch)\nmove_to(location=coop)",
+        "move_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=copper)\ncraft(item=furnace)\ncraft(item=torch)\nmove_to(location=coop)",
+        "craft(item=torch)\nmove_to(location=coop)",
+        "move_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=wood)\ncraft(item=furnace)\ncraft(item=torch)\nmove_to(location=coop)"
+      ]
+    },
+    "craft_1_furnace": {
+      "plan_options": [
+        "move_to(location=carpenters_shop)\ncraft(item=furnace)",
+        "move_to(location=farm)\nmove_to(location=carpenters_shop)\ncraft(item=furnace)",
+        "move_to(location=farm)\nmove_to(location=carpenters_shop)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=copper)\ncraft(item=furnace)",
+        "move_to(location=farm)\nmove_to(location=carpenters_shop)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=wood)\ncraft(item=furnace)",
+        "move_to(location=carpenters_shop)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=copper)\ncraft(item=furnace)",
+        "move_to(location=carpenters_shop)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=wood)\ncraft(item=furnace)",
+        "move_to(location=carpenters_shop)\nmove_to(location=farm)\nmove_to(location=bus_stop)\nmove_to(location=pierres_general_store)\nbuy_item(item_type=wood)\ncraft(item=furnace)"
+      ]
+    },
+    "kill_1_green_slime_with_rusty_sword": {
+      "plan_options": [
+        "move_to(location=backwoods)\nuse_tool(target=green_slime)"
+      ]
+    },
+    "kill_5_green_slime_with_rusty_sword": {
+      "plan_options": [
+        "move_to(location=backwoods)\nuse_tool(target=green_slime)"
+      ]
+    },
+    "kill_10_green_slime_with_rusty_sword": {
+      "plan_options": [
+        "move_to(location=backwoods)\nuse_tool(target=green_slime)"
+      ]
+    },
+    "kill_1_bug_with_rusty_sword": {
+      "plan_options": [
+        "move_to(location=backwoods)\nuse_tool(target=green_slime)"
+      ]
+    },
+    "kill_5_bug_with_rusty_sword": {
+      "plan_options": [
+        "move_to(location=backwoods)\nuse_tool(target=green_slime)"
+      ]
+    },
+    "kill_10_bug_with_rusty_sword": {
+      "plan_options": [
+        "move_to(location=backwoods)\nuse_tool(target=green_slime)"
+      ]
+    },
+    "earn_1000_money": {
+      "plan_options": [
+        "sell_item(item_type=parsnip)\nmove_to(location=farm)\nmove_to(location=bus_stop)\nmove_to(location=pierres_general_store)",
+        "sell_item(item_type=parsnip)\nmove_to(location=pierres_general_store)"
+      ]
+    }
+  }
+}

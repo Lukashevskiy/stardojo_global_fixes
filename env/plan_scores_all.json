@@ -1,0 +1,36 @@
+{
+  "clear_10_weeds_with_scythe": {
+    "[\"clear_weed(count=10)\"]": {
+      "trials": 4,
+      "successes": 2,
+      "sum_return": 2.2600000000000002,
+      "sum_progress_hits": 13.0
+    }
+  },
+  "clear_5_stone_with_pickaxe": {
+    "move_to(location=quarry)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=copper)\ncraft(item=copper_pickaxe)\nuse_tool(target=stone)": {
+      "trials": 3,
+      "successes": 0,
+      "sum_return": 0.0,
+      "sum_progress_hits": 0.0
+    },
+    "move_to(location=quarry)\nuse_tool(target=stone)": {
+      "trials": 2,
+      "successes": 0,
+      "sum_return": 0.02,
+      "sum_progress_hits": 1.0
+    },
+    "move_to(location=farm)\nmove_to(location=quarry)\nuse_tool(target=stone)": {
+      "trials": 1,
+      "successes": 0,
+      "sum_return": 0.0,
+      "sum_progress_hits": 0.0
+    },
+    "move_to(location=farm)\nmove_to(location=quarry)\nmove_to(location=farm)\nmove_to(location=joja_mart)\nbuy_item(item_type=copper)\ncraft(item=copper_pickaxe)\nuse_tool(target=stone)": {
+      "trials": 1,
+      "successes": 0,
+      "sum_return": 0.0,
+      "sum_progress_hits": 0.0
+    }
+  }
+}

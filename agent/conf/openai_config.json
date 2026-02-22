@@ -1,0 +1,7 @@
+{
+    "key_var":  "OA_OPENAI_KEY",
+    "emb_model":  "openai/text-embedding-3-small",
+    "comp_model":  "qwen/qwen3-next-80b-a3b-instruct",
+    "base_url":  "https://openrouter.ai/api/v1",
+    "is_azure":  false
+}

@@ -1,0 +1,10 @@
+{
+  "clear_10_weeds_with_scythe": {
+    "choose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)": {
+      "trials": 1,
+      "successes": 0,
+      "sum_return": 0.0,
+      "sum_progress_hits": 0.0
+    }
+  }
+}

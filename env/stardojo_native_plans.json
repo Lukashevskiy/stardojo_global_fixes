@@ -1,0 +1,24 @@
+{
+  "instructions": {
+    "clear_10_weeds_with_scythe": {
+      "instruction": "clear_10_weeds_with_scythe",
+      "plan_options": [
+        "choose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)"
+      ],
+      "rewards": [
+        0.0
+      ],
+      "mean_reward": 0.0
+    }
+  },
+  "mapping_plan_to_instruction": {
+    "choose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)\nchoose_item(4)": [
+      "clear_10_weeds_with_scythe"
+    ]
+  },
+  "meta": {
+    "total_rows": 1,
+    "invalid_rows": 0,
+    "skills_count": 26
+  }
+}

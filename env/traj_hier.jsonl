@@ -1,0 +1,1 @@
+{"timestamp": "2026-02-20T09:57:48.980079Z", "task": "clear_10_weeds_with_scythe", "selected_plan": "[\"clear_weed(count=10)\"]", "success": false, "episode_return": 0.0, "progress_hits": 0, "trajectory": ["choose_item(slot_index=4)", "choose_item(4)", "choose_item(4)", "choose_item(4)", "choose_item(4)", "choose_item(4)"]}
