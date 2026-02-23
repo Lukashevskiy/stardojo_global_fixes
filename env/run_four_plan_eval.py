@@ -95,7 +95,17 @@ def tail_lines(text: str, n: int = 30) -> str:
     return "\n".join(lines[-n:])
 
 
-def start_stream_reader(proc: subprocess.Popen, log_path: Path, prefix: str) -> Dict[str, Any]:
+_STEP_RE = re.compile(r"\bStep\s+(\d+)\b", re.IGNORECASE)
+
+
+def start_stream_reader(
+    proc: subprocess.Popen,
+    log_path: Path,
+    prefix: str,
+    echo: bool = False,
+    step_progress: bool = False,
+    step_meta: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
     tail = deque(maxlen=160)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     fh = log_path.open("w", encoding="utf-8", errors="ignore")
@@ -103,12 +113,66 @@ def start_stream_reader(proc: subprocess.Popen, log_path: Path, prefix: str) -> 
     def _reader() -> None:
         if proc.stdout is None:
             return
-        for line in proc.stdout:
+        stream = proc.stdout
+        # In text mode on Windows, parent may decode with cp1251 and crash on UTF-8 bytes.
+        # Read bytes when available and decode safely.
+        if hasattr(stream, "buffer"):
+            source = stream.buffer
+            while True:
+                raw = source.readline()
+                if not raw:
+                    break
+                try:
+                    line = raw.decode("utf-8")
+                except Exception:
+                    line = raw.decode("utf-8", errors="replace")
+                fh.write(line)
+                fh.flush()
+                line_s = line.rstrip("\n")
+                tail.append(line_s)
+                if step_progress:
+                    m = _STEP_RE.search(line_s)
+                    if m:
+                        step_val = int(m.group(1))
+                        if step_meta is not None:
+                            prev = int(step_meta.get("last_step", -1))
+                            if step_val != prev:
+                                step_meta["last_step"] = step_val
+                                print(
+                                    f"[STEP] w={step_meta.get('worker_id')} "
+                                    f"i={step_meta.get('instruction_ordinal', 0)} "
+                                    f"p={step_meta.get('plan_index')} "
+                                    f"port={step_meta.get('port')} step={step_val}"
+                                )
+                if echo:
+                    print(f"[{prefix}] {line}", end="")
+            return
+
+        for line in stream:
+            if not isinstance(line, str):
+                try:
+                    line = line.decode("utf-8", errors="replace")
+                except Exception:
+                    line = str(line)
             fh.write(line)
             fh.flush()
             line_s = line.rstrip("\n")
             tail.append(line_s)
-            print(f"[{prefix}] {line}", end="")
+            if step_progress:
+                m = _STEP_RE.search(line_s)
+                if m:
+                    step_val = int(m.group(1))
+                    if step_meta is not None:
+                        prev = int(step_meta.get("last_step", -1))
+                        if step_val != prev:
+                            step_meta["last_step"] = step_val
+                            print(
+                                f"[STEP] w={step_meta.get('worker_id')} "
+                                f"p={step_meta.get('plan_index')} "
+                                f"port={step_meta.get('port')} step={step_val}"
+                            )
+            if echo:
+                print(f"[{prefix}] {line}", end="")
 
     t = threading.Thread(target=_reader, daemon=True)
     t.start()
@@ -178,7 +242,7 @@ def write_outputs(rows: List[Dict[str, Any]], output_json: Path, output_tsv: Pat
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Run 4 fixed-plan episodes per instruction (plan#1..plan#4) with checkpoint/resume."
+        description="Run fixed-plan episodes per instruction with checkpoint/resume."
     )
     parser.add_argument("--suite_name", default="auto", help="Specific suite or 'auto' for whole lite mapping.")
     parser.add_argument(
@@ -194,8 +258,18 @@ def main() -> None:
     parser.add_argument("--plan_bank_path", required=True)
     parser.add_argument("--llm_config_path", default="./conf/openai_config.json")
     parser.add_argument("--embed_config_path", default="./conf/openai_config.json")
+    parser.add_argument("--worker_runtime", default="multitask", choices=["multitask", "single"])
+    parser.add_argument("--image_obs", type=int, default=0, help="Worker runtime image input mode.")
+    parser.add_argument("--zero_shot", type=int, default=1, help="Worker runtime zero-shot mode.")
+    parser.add_argument("--needs_pausing", type=int, default=0, help="Worker runtime pause/resume around planning.")
+    parser.add_argument("--max_steps_override", type=int, default=0, help="Override per-episode max steps in worker; 0=default by task difficulty.")
+    parser.add_argument("--pass_config_paths", type=int, default=0, help="Pass llm/embed config args to workers.")
     parser.add_argument("--max_instructions", type=int, default=0, help="0 = all")
     parser.add_argument("--base_port", type=int, default=6000)
+    parser.add_argument("--batch_size", type=int, default=4, help="How many workers/plans to run in parallel per instruction.")
+    parser.add_argument("--stream_worker_logs", type=int, default=0, help="1=print live worker stdout, 0=quiet (logs still saved to files).")
+    parser.add_argument("--worker_step_progress", type=int, default=1, help="1=show compact per-worker step progress, 0=off.")
+    parser.add_argument("--mix_instructions_in_batch", type=int, default=1, help="1=fill batches from multiple instructions when possible.")
     parser.add_argument("--new_game", action="store_true", help="Pass --new_game to llm_env workers.")
     parser.add_argument("--stagger_start_sec", type=float, default=10.0, help="Delay between worker starts in a batch.")
     parser.add_argument("--launch_retries", type=int, default=2, help="Retries when worker fails before trajectory.")
@@ -249,23 +323,89 @@ def main() -> None:
     processed = 0
     start_ts = time.time()
     total_candidates = 0
-    # Estimate total episodes upfront (all plan options for matched instructions, up to max_instructions).
+    jobs: List[Dict[str, Any]] = []
+    picked_instructions = 0
+    instruction_order: Dict[str, int] = {}
     for instruction in plan_instructions:
+        if args.max_instructions > 0 and picked_instructions >= args.max_instructions:
+            break
         suite_name = instruction_suite_map.get(instruction, "")
         if not suite_name:
+            print(f"[SKIP-NOMAP] instruction={instruction}")
             continue
         task_id = task_id_map.get((suite_name, instruction))
         if task_id is None:
+            print(f"[SKIP-NOTASK] suite={suite_name} instruction={instruction}")
             continue
         payload = instructions_payload.get(instruction)
         if not isinstance(payload, dict):
+            print(f"[SKIP-BADPAYLOAD] instruction={instruction}")
             continue
         plans = payload.get("plan_options", [])
         if not isinstance(plans, list) or not plans:
+            print(f"[SKIP-NOPLANS] instruction={instruction}")
             continue
-        total_candidates += len(plans)
-        if args.max_instructions > 0 and total_candidates >= args.max_instructions * 64:
-            break
+
+        chosen_plans_all = [str(p) for p in plans if str(p).strip()]
+        if not chosen_plans_all:
+            print(f"[SKIP-EMPTYPLANS] instruction={instruction}")
+            continue
+
+        pending_plan_indices = [
+            idx for idx in range(len(chosen_plans_all)) if (instruction, idx) not in done_plan_keys
+        ]
+        if not pending_plan_indices:
+            print(
+                f"[SKIP-DONE] instruction={instruction} suite={suite_name} "
+                f"plans_total={len(chosen_plans_all)}"
+            )
+            continue
+
+        print(
+            f"[INSTRUCTION] suite={suite_name} task_id={task_id} instruction={instruction} "
+            f"plans_total={len(chosen_plans_all)} pending={len(pending_plan_indices)}"
+        )
+        if instruction not in instruction_order:
+            instruction_order[instruction] = len(instruction_order) + 1
+        for plan_idx in pending_plan_indices:
+            jobs.append(
+                {
+                    "suite_name": suite_name,
+                    "task_id": int(task_id),
+                    "instruction": instruction,
+                    "instruction_ordinal": int(instruction_order[instruction]),
+                    "plan_index": int(plan_idx),
+                    "plan_text": chosen_plans_all[plan_idx],
+                }
+            )
+        picked_instructions += 1
+
+    if int(args.mix_instructions_in_batch) != 0:
+        # Round-robin across instructions so batches stay filled by diverse tasks.
+        by_instruction: Dict[str, List[Dict[str, Any]]] = {}
+        order: List[str] = []
+        for j in jobs:
+            ins = str(j["instruction"])
+            if ins not in by_instruction:
+                by_instruction[ins] = []
+                order.append(ins)
+            by_instruction[ins].append(j)
+        mixed_jobs: List[Dict[str, Any]] = []
+        while True:
+            made_progress = False
+            for ins in order:
+                bucket = by_instruction.get(ins, [])
+                if bucket:
+                    mixed_jobs.append(bucket.pop(0))
+                    made_progress = True
+            if not made_progress:
+                break
+        jobs = mixed_jobs
+    else:
+        # Keep jobs grouped by instruction order if requested.
+        jobs = sorted(jobs, key=lambda j: (j["instruction"], j["plan_index"]))
+    total_candidates = len(jobs)
+    total_instruction_count = max(1, len(instruction_order))
 
     def print_live_metrics(prefix: str) -> None:
         elapsed = max(1e-6, time.time() - start_ts)
@@ -283,63 +423,31 @@ def main() -> None:
         )
 
     try:
-        for instruction in plan_instructions:
-            if args.max_instructions > 0 and processed >= args.max_instructions:
-                break
-
-            suite_name = instruction_suite_map.get(instruction, "")
-            if not suite_name:
-                print(f"[SKIP-NOMAP] instruction={instruction}")
-                continue
-            task_id = task_id_map.get((suite_name, instruction))
-            if task_id is None:
-                print(f"[SKIP-NOTASK] suite={suite_name} instruction={instruction}")
-                continue
-
-            payload = instructions_payload.get(instruction)
-            if not isinstance(payload, dict):
-                print(f"[SKIP-BADPAYLOAD] instruction={instruction}")
-                continue
-            plans = payload.get("plan_options", [])
-            if not isinstance(plans, list) or not plans:
-                print(f"[SKIP-NOPLANS] instruction={instruction}")
-                continue
-
-            chosen_plans_all = [str(p) for p in plans if str(p).strip()]
-            if not chosen_plans_all:
-                print(f"[SKIP-EMPTYPLANS] instruction={instruction}")
-                continue
-
-            # Resume by (instruction, plan_index), not by instruction only.
-            pending_plan_indices = [
-                idx for idx in range(len(chosen_plans_all)) if (instruction, idx) not in done_plan_keys
-            ]
-            if not pending_plan_indices:
+        batch_size = max(1, int(args.batch_size))
+        for batch_start in range(0, len(jobs), batch_size):
+            chunk_jobs = jobs[batch_start: batch_start + batch_size]
+            chunk_instructions = sorted({j["instruction"] for j in chunk_jobs})
+            if int(args.mix_instructions_in_batch) != 0:
                 print(
-                    f"[SKIP-DONE] instruction={instruction} suite={suite_name} "
-                    f"plans_total={len(chosen_plans_all)}"
+                    f"[BATCH] jobs {batch_start + 1}-{batch_start + len(chunk_jobs)} / {len(jobs)} "
+                    f"instructions={len(chunk_instructions)}"
                 )
-                processed += 1
-                continue
-
-            print(
-                f"[INSTRUCTION] suite={suite_name} task_id={task_id} instruction={instruction} "
-                f"plans_total={len(chosen_plans_all)} pending={len(pending_plan_indices)}"
-            )
-
-            # Run ALL plan variants in batches of 4 envs.
-            for batch_start in range(0, len(pending_plan_indices), 4):
-                chunk_plan_indices = pending_plan_indices[batch_start: batch_start + 4]
-                chunk = [chosen_plans_all[i] for i in chunk_plan_indices]
+            else:
+                only_instruction = chunk_instructions[0] if chunk_instructions else "n/a"
                 print(
-                    f"[BATCH] instruction={instruction} "
-                    f"plans {batch_start + 1}-{batch_start + len(chunk)} / {len(pending_plan_indices)}"
+                    f"[BATCH] instruction={only_instruction} "
+                    f"jobs {batch_start + 1}-{batch_start + len(chunk_jobs)} / {len(jobs)}"
                 )
 
-                procs: List[subprocess.Popen] = []
-                worker_meta: List[Dict[str, Any]] = []
-                for wid, plan_text in enumerate(chunk):
-                    plan_idx = chunk_plan_indices[wid]
+            procs: List[subprocess.Popen] = []
+            worker_meta: List[Dict[str, Any]] = []
+            for wid, job in enumerate(chunk_jobs):
+                    instruction = str(job["instruction"])
+                    suite_name = str(job["suite_name"])
+                    task_id = int(job["task_id"])
+                    instruction_ordinal = int(job.get("instruction_ordinal", 0))
+                    plan_idx = int(job["plan_index"])
+                    plan_text = str(job["plan_text"])
                     safe_instruction = safe_name(instruction)
                     bank_path = run_dir / f"bank_{safe_instruction}_p{plan_idx}_w{wid}.json"
                     score_path = run_dir / f"plan_scores_{safe_instruction}_p{plan_idx}_w{wid}.json"
@@ -354,6 +462,8 @@ def main() -> None:
                     if existing_py_path:
                         py_paths.append(existing_py_path)
                     env["PYTHONPATH"] = ";".join(py_paths)
+                    env.setdefault("PYTHONUTF8", "1")
+                    env.setdefault("PYTHONIOENCODING", "utf-8")
                     env["STARDOJO_USE_SUPERIGOR"] = "1"
                     env["STARDOJO_SUBTASK_AS_TASK"] = "1"
                     env["STARDOJO_STRICT_SKILLS"] = "1"
@@ -363,28 +473,67 @@ def main() -> None:
                     env["STARDOJO_PLAN_SCORE_PATH"] = str(score_path)
                     env["STARDOJO_TRAJECTORY_LOG_PATH"] = str(traj_path)
                     env["STARDOJO_INVALID_STEP_LOG_PATH"] = str(invalid_path)
+                    env.setdefault("STARDOJO_OBS_V2_ONLY", "1")
+                    env.setdefault("STARDOJO_LLM_RETRIES", "1")
+                    env.setdefault("STARDOJO_POST_ACTION_WAIT", "0.3")
 
-                    cmd = [
-                        "py",
-                        ".\\llm_env.py",
-                        "--port",
-                        str(args.base_port + wid),
-                        "--task_name",
-                        suite_name,
-                        "--task_id",
-                        str(task_id),
-                        "--llm_config_path",
-                        args.llm_config_path,
-                        "--embed_config_path",
-                        args.embed_config_path,
-                    ]
-                    if args.new_game:
-                        cmd.append("--new_game")
-                    print(
-                        f"[WORKER-START] worker={wid} port={args.base_port + wid} "
-                        f"plan_index={plan_idx} stdout_log={stdout_path}"
-                    )
-                    print(f"[WORKER-CMD] {' '.join(cmd)}")
+                    if args.worker_runtime == "multitask":
+                        task_params = json.dumps([{"type": suite_name, "id": int(task_id)}], ensure_ascii=False)
+                        cmd = [
+                            "py",
+                            ".\\llm_env_multi_tasks_parallel.py",
+                            "--parallel_numb",
+                            "1",
+                            "--start_port",
+                            str(args.base_port + wid),
+                            "--image_obs",
+                            str(int(args.image_obs)),
+                            "--zero_shot",
+                            str(int(args.zero_shot)),
+                            "--needs_pausing",
+                            str(int(args.needs_pausing)),
+                            "--task_params",
+                            task_params,
+                            "--max_steps_override",
+                            str(int(args.max_steps_override)),
+                        ]
+                        if int(args.pass_config_paths) != 0:
+                            cmd.extend(
+                                [
+                                    "--llm_config",
+                                    args.llm_config_path,
+                                    "--embed_config",
+                                    args.embed_config_path,
+                                ]
+                            )
+                    else:
+                        cmd = [
+                            "py",
+                            ".\\llm_env.py",
+                            "--port",
+                            str(args.base_port + wid),
+                            "--task_name",
+                            suite_name,
+                            "--task_id",
+                            str(task_id),
+                        ]
+                        if int(args.pass_config_paths) != 0:
+                            cmd.extend(
+                                [
+                                    "--llm_config_path",
+                                    args.llm_config_path,
+                                    "--embed_config_path",
+                                    args.embed_config_path,
+                                ]
+                            )
+                        if args.new_game:
+                            cmd.append("--new_game")
+                    if int(args.stream_worker_logs) != 0:
+                        print(
+                            f"[WORKER-START] worker={wid} port={args.base_port + wid} "
+                            f"plan_index={plan_idx} stdout_log={stdout_path}"
+                        )
+                        print(f"[WORKER-CMD] {' '.join(cmd)}")
                     p = subprocess.Popen(
                         cmd,
                         cwd=str(cwd),
@@ -394,8 +543,20 @@ def main() -> None:
                         text=True,
                         bufsize=1,
                     )
+                    step_meta = {
+                        "worker_id": wid,
+                        "instruction_ordinal": instruction_ordinal,
+                        "plan_index": plan_idx,
+                        "port": args.base_port + wid,
+                        "last_step": -1,
+                    }
                     stream_state = start_stream_reader(
-                        p, stdout_path, prefix=f"W{wid}:p{plan_idx}:port{args.base_port + wid}"
+                        p,
+                        stdout_path,
+                        prefix=f"W{wid}:p{plan_idx}:port{args.base_port + wid}",
+                        echo=bool(int(args.stream_worker_logs)),
+                        step_progress=bool(int(args.worker_step_progress)),
+                        step_meta=step_meta,
                     )
                     procs.append(p)
                     worker_meta.append(
@@ -408,15 +569,18 @@ def main() -> None:
                             "suite_name": suite_name,
                             "task_id": task_id,
                             "instruction": instruction,
+                            "instruction_ordinal": instruction_ordinal,
                             "cmd": cmd,
                             "env": env,
                             "stream_state": stream_state,
+                            "step_meta": step_meta,
+                            "launch_ts": time.time(),
                         }
                     )
-                    if wid < len(chunk) - 1 and args.stagger_start_sec > 0:
+                    if wid < len(chunk_jobs) - 1 and args.stagger_start_sec > 0:
                         time.sleep(args.stagger_start_sec)
 
-                for p, meta in zip(procs, worker_meta):
+            for proc_idx, (p, meta) in enumerate(zip(procs, worker_meta)):
                     out = ""
                     last: Dict[str, Any] = {}
                     return_code = None
@@ -424,6 +588,7 @@ def main() -> None:
                         proc = p
                         stream_state = meta["stream_state"]
                         log_path = meta["stdout_path"]
+                        step_meta = meta.get("step_meta", {})
                         if attempt > 0:
                             time.sleep(2.0)
                             proc = subprocess.Popen(
@@ -438,16 +603,54 @@ def main() -> None:
                             log_path = meta["stdout_path"].with_name(
                                 meta["stdout_path"].stem + f"_try{attempt}" + meta["stdout_path"].suffix
                             )
+                            step_meta = {
+                                "worker_id": meta["worker_id"],
+                                "instruction_ordinal": int(meta.get("instruction_ordinal", 0)),
+                                "plan_index": meta["plan_index"],
+                                "port": args.base_port + meta["worker_id"],
+                                "last_step": -1,
+                            }
                             stream_state = start_stream_reader(
                                 proc,
                                 log_path,
                                 prefix=f"W{meta['worker_id']}:p{meta['plan_index']}:try{attempt}",
+                                echo=bool(int(args.stream_worker_logs)),
+                                step_progress=bool(int(args.worker_step_progress)),
+                                step_meta=step_meta,
                             )
-                        try:
-                            proc.wait(timeout=args.timeout_sec)
-                        except subprocess.TimeoutExpired:
-                            proc.kill()
-                            proc.wait()
+                            p = proc
+                            procs[proc_idx] = proc
+                            meta["launch_ts"] = time.time()
+                            meta["step_meta"] = step_meta
+                        wait_started = time.time()
+                        last_heartbeat = 0.0
+                        while True:
+                            rc = proc.poll()
+                            now = time.time()
+                            if rc is not None:
+                                break
+                            elapsed_wait = now - wait_started
+                            if elapsed_wait >= float(args.timeout_sec):
+                                proc.kill()
+                                proc.wait()
+                                break
+                            if now - last_heartbeat >= 15.0:
+                                last_heartbeat = now
+                                statuses: List[str] = []
+                                for j, pm in enumerate(procs):
+                                    m = worker_meta[j]
+                                    sm = m.get("step_meta", {})
+                                    w_step = int(sm.get("last_step", -1))
+                                    alive = 1 if pm.poll() is None else 0
+                                    run_sec = max(1e-6, now - float(m.get("launch_ts", now)))
+                                    sps = ((w_step + 1) / run_sec) if w_step >= 0 else 0.0
+                                    inst_no = int(m.get("instruction_ordinal", 0))
+                                    statuses.append(
+                                        f"w{m['worker_id']}:i{inst_no}/{total_instruction_count}:"
+                                        f"step={w_step}:sps={sps:.2f}:alive={alive}"
+                                    )
+                                print(f"[BATCH-WAIT] {' | '.join(statuses)}")
+                            time.sleep(1.0)
                         out = stop_stream_reader(stream_state)
                         if proc.returncode is None:
                             out = (out or "") + "\n[TIMEOUT]"

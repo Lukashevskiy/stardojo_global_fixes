@@ -2,6 +2,7 @@ import logging
 import importlib.util
 import uuid
 import sys
+import traceback
 
 from stardew_env import *
 from agent.stardojo.stardojo_react_agent import *
@@ -27,6 +28,32 @@ from stable_baselines3.common.vec_env.base_vec_env import (
 from stable_baselines3.common.vec_env.patch_gym import _patch_env
 import time
 import signal
+
+def _force_utf8_stdio() -> None:
+    # Avoid Windows cp1251 crashes when logs/exceptions contain non-ASCII.
+    for stream_name in ("stdout", "stderr"):
+        stream = getattr(sys, stream_name, None)
+        if stream is None:
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
+def _safe_print(msg: str) -> None:
+    try:
+        print(msg)
+    except Exception:
+        try:
+            raw = (msg or "").encode("utf-8", errors="replace")
+            sys.stdout.buffer.write(raw + b"\n")
+            sys.stdout.flush()
+        except Exception:
+            pass
+
+
+_force_utf8_stdio()
 
 def _worker(
     remote: mp.connection.Connection,
@@ -63,7 +90,12 @@ def _worker(
             else:
                 raise NotImplementedError(f"`{cmd}` is not implemented in the worker")
         except Exception as e:
-            print(f"An error occurred: {e}")
+            _safe_print(f"[WORKER-ERROR] {e}")
+            _safe_print(traceback.format_exc())
+            try:
+                remote.send(("__worker_error__", str(e)))
+            except Exception:
+                pass
             break
 
 
@@ -122,11 +154,21 @@ class SubprocVecEnv():
 
     def reset(self, ):
         for env_idx, remote in enumerate(self.remotes):
-            remote.send(("reset", None))
+            try:
+                remote.send(("reset", None))
+            except Exception as e:
+                _safe_print(f"Error sending reset to remote {env_idx}: {e}")
         results = []
         for env_idx, remote in enumerate(self.remotes):
-            result = remote.recv()
-            results.append(result)
+            try:
+                result = remote.recv()
+                results.append(result)
+            except EOFError:
+                _safe_print(f"Remote {env_idx} connection closed unexpectedly during reset.")
+                results.append(False)
+            except Exception as e:
+                _safe_print(f"Error receiving reset from remote {env_idx}: {e}")
+                results.append(False)
         return results
 
     def _get_obs(self):
@@ -151,11 +193,21 @@ class SubprocVecEnv():
 
     def set_agent(self, ):
         for env_idx, remote in enumerate(self.remotes):
-            remote.send(("set_agent", None))
+            try:
+                remote.send(("set_agent", None))
+            except Exception as e:
+                _safe_print(f"Error sending set_agent to remote {env_idx}: {e}")
         results = []
         for env_idx, remote in enumerate(self.remotes):
-            result = remote.recv()
-            results.append(result)
+            try:
+                result = remote.recv()
+                results.append(result)
+            except EOFError:
+                _safe_print(f"Remote {env_idx} connection closed unexpectedly during set_agent.")
+                results.append(False)
+            except Exception as e:
+                _safe_print(f"Error receiving set_agent from remote {env_idx}: {e}")
+                results.append(False)
         return results
 
     def pipeline_shutdown(self):
@@ -179,11 +231,21 @@ class SubprocVecEnv():
 
     def step(self,):
         for env_idx, remote in enumerate(self.remotes):
-            remote.send(("step", None))
+            try:
+                remote.send(("step", None))
+            except Exception as e:
+                _safe_print(f"Error sending step to remote {env_idx}: {e}")
         results = []
         for env_idx, remote in enumerate(self.remotes):
-            result = remote.recv()
-            results.append(result)
+            try:
+                result = remote.recv()
+                results.append(result)
+            except EOFError:
+                _safe_print(f"Remote {env_idx} connection closed unexpectedly during step.")
+                results.append((None, 0, True, False, {"worker_error": "eof"}))
+            except Exception as e:
+                _safe_print(f"Error receiving step from remote {env_idx}: {e}")
+                results.append((None, 0, True, False, {"worker_error": str(e)}))
         obs, rews, dones, truncated, infos  = zip(*results)  # type: ignore[assignment]
         
         return obs, rews, dones, truncated, infos
@@ -262,6 +324,7 @@ class StarDojoLLM(StarDojo):
             use_task_inference= False,
             envconfig = None,
             output_video: bool = False,
+            max_steps_override: int = 0,
     ) -> None:
         
         time.sleep(env_id * 0.3)
@@ -295,6 +358,7 @@ class StarDojoLLM(StarDojo):
         self.if_task_queue_empty = False
         self.current_task_finsh = True
         self.task_config = None
+        self.max_steps_override = int(max_steps_override) if max_steps_override else 0
 
     def get_queue_empty_attri(self):
         return self.if_task_queue_empty
@@ -317,6 +381,8 @@ class StarDojoLLM(StarDojo):
                 self.max_turn_count = 50
             else:
                 self.max_turn_count = 200
+            if self.max_steps_override > 0:
+                self.max_turn_count = self.max_steps_override
 
             self.task = task
 
@@ -364,9 +430,16 @@ class StarDojoLLM(StarDojo):
 
             self.if_task_queue_empty = True
             return False
+        except Exception as e:
+            _safe_print(f"[RESET-ERROR][port={self.port}] {e}")
+            _safe_print(traceback.format_exc())
+            return False
 
 
     def set_agent(self,):
+        if self.task is None:
+            _safe_print(f"[SET-AGENT-SKIP][port={self.port}] task is None")
+            return False
         react_agent_config = {"llm_provider_config_path": self.llm_provider_config_path,
                               "embed_provider_config_path": self.embed_provider_config_path,
                               "task_description": self.task.llm_description,
@@ -653,6 +726,7 @@ class StarDojoLLM(StarDojo):
 
 
 if __name__ == "__main__":
+    _safe_print("[MULTITASK-RUNNER] build=2026-02-22b utf8-safe reset-guard enabled")
     forkserver_available = "forkserver" in mp.get_all_start_methods()
     start_method = "forkserver" if forkserver_available else "spawn"
     mp.set_start_method(start_method, force=True)
@@ -675,6 +749,7 @@ if __name__ == "__main__":
     parser.add_argument("--zero_shot", type=int, default=1, help="1=enable zero-shot planner (no ReAct-style prompt)")
     parser.add_argument("--needs_pausing", type=int, default=0, help="1=pause/resume game around planning, 0=off for speed")
     parser.add_argument("--task_params", type=str, default='[{"type": "farming", "id": 0}]', help="Task queue config (JSON list)")
+    parser.add_argument("--max_steps_override", type=int, default=0, help="Override per-episode max step count; 0=use task difficulty defaults.")
     args = parser.parse_args()
 
     os.environ["STARDOJO_ZERO_SHOT"] = "1" if int(args.zero_shot) != 0 else "0"
@@ -705,6 +780,7 @@ if __name__ == "__main__":
             "use_self_reflection": False,
             "use_task_inference": False,
             "envconfig": envConfig,
+            "max_steps_override": int(args.max_steps_override),
         }
         env_params.append(each_env_params)
         port += 1
@@ -717,17 +793,42 @@ if __name__ == "__main__":
 
     env = SubprocVecEnv([make_env(p) for p in env_params], start_method=start_method, task_queue=task_list)
 
-    env.reset()
-    env.set_agent()
+    reset_results = env.reset()
+    _safe_print(f"reset_results={reset_results}")
+    set_agent_results = env.set_agent()
+    _safe_print(f"set_agent_results={set_agent_results}")
 
     task_list_empty = False
     finished = False
+    dead_loops = 0
     while (not task_list_empty) | (not finished):
         try:
             obs, reward, terminated_each, truncated_each, info = env.step()
             queue_empty = env.get_queue_empty_attri()
-            task_list_empty = np.any(np.array(queue_empty))
+            # Queue can become unreadable when workers die; treat None as empty to avoid infinite loop.
+            queue_empty_norm = [True if x is None else bool(x) for x in queue_empty]
+            task_list_empty = np.any(np.array(queue_empty_norm))
             finished = np.all(np.array(terminated_each) | np.array(truncated_each))
+
+            alive_count = sum(1 for p in env.processes if p.is_alive())
+            if alive_count == 0:
+                print("[MULTITASK-RUNNER] all workers are dead; stopping runner.")
+                break
+
+            worker_error_count = 0
+            try:
+                for inf in info:
+                    if isinstance(inf, dict) and inf.get("worker_error"):
+                        worker_error_count += 1
+            except Exception:
+                pass
+            if worker_error_count >= len(info):
+                dead_loops += 1
+            else:
+                dead_loops = 0
+            if dead_loops >= 3:
+                print("[MULTITASK-RUNNER] repeated worker errors from all envs; stopping runner.")
+                break
 
         except KeyboardInterrupt:
             logging.error('KeyboardInterrupt Ctrl+C detected, exiting.')
